@@ -1,13 +1,16 @@
-# Draw a koi from public GitHub activity every night.
+# Refresh the public koi from the account owner's contribution calendar.
 name: Koi
 
 on:
   schedule:
-    # Just after midnight UTC, so the koi shows the day that just ended.
-    - cron: "20 0 * * *"
+    # GitHub's shortest interval; scheduled starts can still be delayed.
+    - cron: "2-57/5 * * * *"
   workflow_dispatch:
   push:
-    paths: [.github/workflows/koi.yml]
+    branches: [main]
+    paths:
+      - .github/workflows/koi.yml
+      - .github/scripts/refresh_snapshot.py
 
 permissions:
   contents: write
@@ -19,10 +22,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Keep the read:user token away from this third-party Action.
       - uses: yalongwastaken/git-koi@v1
         with:
           body: white
           output-dir: koi
+      - name: Include private contributions and today
+        shell: bash
+        env:
+          KOI_READ_USER_TOKEN: ${{ secrets.KOI_READ_USER_TOKEN }}
+        run: |
+          if [ -z "$KOI_READ_USER_TOKEN" ]; then
+            echo "Add the KOI_READ_USER_TOKEN repository secret with read:user scope." >&2
+            exit 1
+          fi
+          python3 .github/scripts/refresh_snapshot.py "$RUNNER_TEMP/koi-snapshot.json" "$GITHUB_REPOSITORY_OWNER"
+      - name: Render the updated koi
+        shell: bash
+        run: |
+          git-koi render "$RUNNER_TEMP/koi-snapshot.json" --output-dir koi --body white
       - name: Commit the koi if it changed
         shell: bash
         run: |
